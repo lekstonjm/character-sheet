@@ -1,0 +1,93 @@
+// Pour tester aussi l'aller-retour PDF : FEUILLES="en.pdf:en,fr.pdf:fr" npm test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import * as M from '../js/model.js';
+import { flat, unflat, exportPdf, importPdf, checkTemplate } from '../js/pdf.js';
+import { LAYOUT, layout } from '../js/pdfmap.js';
+
+const lib = { exports: {} };
+new Function('module', 'exports', readFileSync(new URL('../vendor/pdf-lib.min.js', import.meta.url), 'utf8'))(lib, lib.exports);
+const L = globalThis.PDFLib = lib.exports;
+
+export function hero() {
+  const c = M.blank();
+  Object.assign(c, {
+    name: 'Élowen Brisefeuille', cls: 'Rôdeuse', subclass: 'Chasseuse', species: 'Elfe', background: 'Guide', level: 9, xp: 48000,
+    ac: 16, shield: true, hp: 41, hpTemp: 5, hpMax: 76, hdSpent: 2, hdMax: '9d10', deathOk: 1, deathKo: 2, inspiration: true,
+    initBonus: 2, speed: '10,5 m', size: 'M', weaponProf: 'Armes courantes et de guerre', toolProf: 'Flûte',
+    features: Array.from({ length: 14 }, (_, i) => `Aptitude ${i + 1} : ` + 'texte descriptif assez long pour la colonne. '.repeat(1 + i % 3)).join('\n').trim(),
+    traits: 'Vision dans le noir\nAscendance féerique', feats: 'Archerie\nVigilant', spellAbility: 'wis', spellDcBonus: 1,
+    appearance: 'Cheveux cendrés', backstory: 'Née dans la forêt.', alignment: 'Neutre bon', languages: 'Commun, elfique', equipment: 'Corde\nTorches',
+  });
+  Object.assign(c.abilities, { str: 8, dex: 18, con: 14, int: 12, wis: 16, cha: 9 });
+  c.saves.str.p = c.saves.dex.p = 1; c.saves.wis.b = 1;
+  c.skills.stealth.p = 2; c.skills.perception.p = 1; c.skills.deception.b = 3; c.skills.persuasion.p = 1;
+  c.armor.light = c.armor.medium = c.armor.shields = true;
+  c.weapons = [{ name: 'Arc long +1', atk: '+9', dmg: '1d8+5 perforants', notes: 'Portée 45/180 m' }, { name: 'Dague', atk: '+8', dmg: '1d4+4', notes: '' }];
+  c.slots[0] = { total: 4, spent: 3 }; c.slots[1] = { total: 3, spent: 1 }; c.slots[2] = { total: 2, spent: 0 };
+  c.spells = [{ level: 0, name: 'Assistance', time: 'Action', range: 'Contact', c: true, r: false, m: false, notes: '' },
+    { level: 1, name: 'Marque du chasseur', time: 'Bonus', range: '27 m', c: true, r: false, m: false, notes: '+1d6 force' },
+    { level: 2, name: 'Passage sans trace', time: 'Action', range: 'Soi', c: true, r: false, m: true, notes: '' }];
+  c.attuned[1] = { name: 'Cape elfique', on: true };
+  Object.assign(c.coins, { gp: 137, sp: 12 });
+  return M.normalize(c);
+}
+const bare = ({ id, updated, ...c }) => c;
+
+test('calculs 2024', () => {
+  const c = hero();
+  assert.equal(M.prof(c), 4);
+  assert.equal(M.skill(c, 'stealth'), 12);
+  assert.equal(M.passive(c), 17);
+  assert.equal(M.spellDc(c), 16);
+  M.damage(c, 10); assert.deepEqual([c.hpTemp, c.hp], [0, 36]);
+  M.heal(c, 999); assert.equal(c.hp, 76);
+  M.longRest(c); assert.equal(c.slots[0].spent, 0);
+});
+test('chaque emplacement a une valeur, dans les deux langues', () => {
+  const v = flat(hero());
+  for (const lang of ['en', 'fr']) {
+    const keys = layout(lang).map(s => s[0]);
+    assert.equal(new Set(keys).size, LAYOUT.length);
+    assert.deepEqual(keys.slice().sort(), Object.keys(v).sort());
+  }
+});
+test('relecture sans données embarquées', () => {
+  assert.deepEqual(bare(unflat(flat(hero()))), bare(hero()));
+});
+test('une feuille vide donne un personnage vide', () => {
+  const v = Object.fromEntries(LAYOUT.map(([k, t]) => [k, t === 't' ? '' : false]));
+  assert.deepEqual(bare(unflat(v)), bare(M.blank()));
+});
+test('données externes hostiles', () => {
+  const c = M.normalize({ id: '"><img>', name: { a: 1 }, level: 99, spells: 'x', slots: [{ total: -4 }], weapons: [null] });
+  assert.match(c.id, /^[a-z0-9]+$/); assert.equal(c.level, 20); assert.equal(c.weapons.length, 1);
+  assert.throws(() => M.normalize(null));
+});
+for (const item of (process.env.FEUILLES || '').split(',').filter(Boolean)) {
+  const i = item.lastIndexOf(':'), file = item.slice(0, i), lang = item.slice(i + 1);
+  test('aller-retour ' + file, async () => {
+    const tpl = readFileSync(file), c = hero();
+    c.name += ' 🐉 ł';
+    await checkTemplate(tpl);
+    const { bytes } = await exportPdf(c, tpl, lang);
+    if (process.env.SORTIE) writeFileSync(`${process.env.SORTIE}/export-${file.split('/').pop()}`, bytes);
+    assert.deepEqual((await importPdf(bytes, lang)).char, c);
+
+    // Le joueur modifie ensuite la feuille dans son lecteur PDF.
+    const doc = await L.PDFDocument.load(bytes);
+    const f = doc.getForm().getFields().find(f => f instanceof L.PDFTextField && f.getText() === '41');
+    f.setText('30');
+    const edited = await importPdf(await doc.save(), lang);
+    assert.deepEqual(edited.char, { ...c, hp: 30 });
+
+    // Un lecteur a supprimé la copie embarquée : les champs suffisent.
+    doc.catalog.delete(L.PDFName.of('FichesDnd'));
+    const plain = (await importPdf(await doc.save(), lang)).char;
+    const want = { ...bare(c), hp: 30, name: plain.name, features: plain.features };
+    assert.deepEqual(bare(plain), want);
+    assert.equal(plain.features.replace(/\s+/g, ' '), c.features.replace(/\s+/g, ' '));
+    assert.match(plain.name, /^Élowen Brisefeuille \?/);
+  });
+}

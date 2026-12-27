@@ -1,0 +1,337 @@
+import * as M from './model.js';
+import { loadAll, saveAll, getTemplate, setTemplate } from './store.js';
+
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const by = k => (a, b) => (a[k] < b[k] ? 1 : -1);
+
+let chars = [], c = null, tab = 'combat';
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('on'), 5000);
+}
+function persist() {
+  try { saveAll(chars); return true; } catch (e) {
+    toast('Enregistrement impossible : ' + e.message);
+    return false;
+  }
+}
+function touch() { c.updated = Date.now(); persist(); refresh(); }
+
+function ask(title, html, buttons) {
+  const d = $('#dlg');
+  d.innerHTML = `<h2>${esc(title)}</h2>${html}<div class="row">${buttons.map(([v, l, k = '']) =>
+    `<button class="btn ${k}" value="${v}">${esc(l)}</button>`).join('')}</div>`;
+  return new Promise(ok => {
+    d.returnValue = '';
+    d.onclick = e => { const b = e.target.closest('button'); if (b) d.close(b.value); };
+    d.onclose = () => ok(d.returnValue);
+    d.showModal();
+  });
+}
+function pick(accept) {
+  const f = $('#file');
+  f.accept = accept; f.value = '';
+  return new Promise(ok => {
+    f.onchange = () => ok(f.files[0] || null);
+    f.oncancel = () => ok(null);
+    f.click();
+  });
+}
+function download(data, name, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+const slug = s => (s || 'personnage').normalize('NFD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-') || 'personnage';
+
+/* ---------- Champs ---------- */
+const at = (o, p) => p.split('.').reduce((x, k) => x[k], o);
+function put(p, v) {
+  const ks = p.split('.'), last = ks.pop();
+  ks.reduce((x, k) => x[k], c)[last] = v;
+}
+const inp = (k, extra = '') => {
+  const v = at(c, k);
+  if (typeof v === 'boolean') return `<input type="checkbox" data-k="${k}" ${v ? 'checked' : ''} ${extra}>`;
+  return `<input ${typeof v === 'number' ? 'type="number" inputmode="numeric"' : 'type="text"'} data-k="${k}" value="${esc(v)}" ${extra}>`;
+};
+const F = (label, k, extra) => `<label class="f"><span>${label}</span>${inp(k, extra)}</label>`;
+const A = (label, k) => `<label class="f"><span>${label}</span><textarea data-k="${k}">${esc(at(c, k))}</textarea></label>`;
+const C = (label, k) => `<label class="check">${inp(k)}${label}</label>`;
+const O = (label, k) => `<div class="stat"><span>${label}</span><output data-c="${k}"></output></div>`;
+const card = (title, body, cls = '') => `<section class="card ${cls}">${title ? `<h2>${title}</h2>` : ''}${body}</section>`;
+const pips = (k, n, label) => `<span class="pips">${Array.from({ length: n }, (_, i) =>
+  `<input type="checkbox" data-pip="${k}" data-i="${i}" ${i < at(c, k) ? 'checked' : ''} aria-label="${label} ${i + 1}">`).join('')}</span>`;
+
+const calc = {
+  prof: c => M.sign(M.prof(c)), init: c => M.sign(M.initiative(c)), passive: M.passive,
+  dc: M.spellDc, satk: c => M.sign(M.spellAtk(c)), smod: c => M.sign(M.spellMod(c)),
+};
+for (const a in M.ABILITIES) {
+  calc['mod.' + a] = c => M.sign(M.mod(c, a));
+  calc['save.' + a] = c => M.sign(M.save(c, a));
+}
+for (const s in M.SKILLS) calc['skill.' + s] = c => M.sign(M.skill(c, s));
+
+function refresh() {
+  app.querySelectorAll('[data-c]').forEach(o => { o.textContent = calc[o.dataset.c](c); });
+  const m = $('.meter i');
+  if (m) m.style.width = (c.hpMax > 0 ? Math.min(100, Math.max(0, 100 * c.hp / c.hpMax)) : 0) + '%';
+  const h = $('.bar h1');
+  if (h && c) h.textContent = c.name || 'Sans nom';
+}
+
+/* ---------- Panneaux ---------- */
+const profBtn = (path, max, label) => {
+  const p = at(c, path + '.p');
+  const st = ['non maîtrisé', 'maîtrise', 'expertise'][p];
+  return `<button class="pf" data-act="prof" data-path="${path}" data-max="${max}" data-p="${p}" aria-label="${label} : ${st}" title="${st}"></button>`;
+};
+const skillRow = (path, max, label, out) => `<div class="sk">${profBtn(path, max, label)}<span>${label}</span>
+  <output data-c="${out}"></output>${inp(path + '.b', `aria-label="Bonus divers, ${label}" title="Bonus divers"`)}</div>`;
+
+const TABS = {
+  combat: ['Combat', () => card('Points de vie', `
+      <div class="hp">${inp('hp', 'aria-label="PV actuels"')}<span>/</span>${inp('hpMax', 'aria-label="PV maximum"')}</div>
+      <div class="meter"><i></i></div>
+      <div class="hpact"><input type="number" id="hpn" min="0" inputmode="numeric" placeholder="Valeur" aria-label="Valeur de dégâts ou de soins">
+        <button class="btn" data-act="dmg">Dégâts</button><button class="btn" data-act="heal">Soins</button></div>
+      <div class="g3">${F('PV temporaires', 'hpTemp')}${F('Dés de vie', 'hdMax', 'placeholder="3d8"')}${F('Dés dépensés', 'hdSpent')}</div>`)
+    + card('Défense et déplacement', `
+      <div class="g3">${F('Classe d’armure', 'ac')}${O('Initiative', 'init')}${F('Bonus d’init.', 'initBonus')}
+      ${F('Vitesse', 'speed', 'placeholder="9 m"')}${F('Taille', 'size', 'placeholder="M"')}${O('Percep. passive', 'passive')}</div>
+      <div class="row">${C('Bouclier', 'shield')}${C('Inspiration héroïque', 'inspiration')}</div>`)
+    + card('Jets contre la mort', `<div class="slot" style="grid-template-columns:5rem 1fr">Succès ${pips('deathOk', 3, 'Succès')}</div>
+      <div class="slot" style="grid-template-columns:5rem 1fr">Échecs ${pips('deathKo', 3, 'Échec')}</div>
+      <div class="row noprint"><button class="btn" data-act="rest">Repos long</button></div>`)
+    + card('Armes et sorts mineurs offensifs', c.weapons.map((_, i) => `<div class="item wpn">
+        ${F('Nom', `weapons.${i}.name`)}${F('Attaque / DD', `weapons.${i}.atk`)}${F('Dégâts et type', `weapons.${i}.dmg`)}
+        <div class="last">${F('Notes', `weapons.${i}.notes`)}<button class="btn ghost noprint" data-act="delw" data-i="${i}" aria-label="Supprimer l’arme">✕</button></div></div>`).join('')
+      + '<button class="btn noprint" data-act="addw">Ajouter une arme</button>', 'wide')],
+
+  skills: ['Compétences', () => card('', `<div class="g3">${O('Bonus de maîtrise', 'prof')}${F('Ajustement', 'profBonus')}${O('Percep. passive', 'passive')}</div>
+      <p class="hint noprint">Touchez le rond pour passer de non maîtrisé à maîtrise, puis à expertise. La case de droite ajoute un bonus divers.</p>`, 'wide')
+    + Object.entries(M.ABILITIES).map(([a, name]) => `<section class="card"><div class="abil"><h2>${name}</h2><output data-c="mod.${a}"></output>${inp('abilities.' + a, `aria-label="Valeur de ${name}"`)}</div>
+      ${skillRow('saves.' + a, 1, 'Sauvegarde', 'save.' + a)}
+      ${Object.entries(M.SKILLS).filter(([, s]) => s[1] === a).map(([k, s]) => skillRow('skills.' + k, 2, s[0], 'skill.' + k)).join('')}</section>`).join('')],
+
+  features: ['Aptitudes', () => card('Aptitudes de classe', A('', 'features').replace('<span></span>', ''), 'wide')
+    + card('Traits d’espèce', A('', 'traits').replace('<span></span>', '')) + card('Dons', A('', 'feats').replace('<span></span>', ''))
+    + card('Formations', `<div class="hint">Armures</div><div class="row">${Object.entries(M.ARMORS).map(([k, l]) => C(l, 'armor.' + k)).join('')}</div>
+      ${A('Armes', 'weaponProf')}${A('Outils', 'toolProf')}`)],
+
+  spells: ['Sorts', () => card('Incantation', `<div class="g4">
+      <label class="f"><span>Caractéristique</span><select data-k="spellAbility"><option value="">Aucune</option>${Object.entries(M.ABILITIES).map(([k, l]) => `<option value="${k}" ${c.spellAbility === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${O('Modificateur', 'smod')}${O('DD des sorts', 'dc')}${O('Attaque', 'satk')}${F('Bonus au DD', 'spellDcBonus')}${F('Bonus d’attaque', 'spellAtkBonus')}</div>`, 'wide')
+    + card('Emplacements de sorts', `<p class="hint noprint">Indiquez le total, puis cochez les emplacements dépensés.</p><div class="slots">${c.slots.map((s, i) => `<div class="slot"><span>Niveau ${i + 1}</span>${inp(`slots.${i}.total`, `min="0" max="9" aria-label="Total niveau ${i + 1}" data-re="1"`)}${pips(`slots.${i}.spent`, s.total, `Niveau ${i + 1}, emplacement`)}</div>`).join('')}</div>`, 'wide')
+    + card('Sorts mineurs et préparés', c.spells.map((_, i) => `<div class="item spl">${F('Niveau', `spells.${i}.level`, 'min="0" max="9"')}${F('Nom', `spells.${i}.name`)}
+        <div class="last">${F('Incantation', `spells.${i}.time`)}${F('Portée', `spells.${i}.range`)}${F('Notes', `spells.${i}.notes`)}
+        <span title="Concentration">${C('C', `spells.${i}.c`)}</span><span title="Rituel">${C('R', `spells.${i}.r`)}</span><span title="Composante matérielle">${C('M', `spells.${i}.m`)}</span>
+        <button class="btn ghost noprint" data-act="dels" data-i="${i}" aria-label="Supprimer le sort">✕</button></div></div>`).join('')
+      + '<div class="row noprint"><button class="btn" data-act="adds">Ajouter un sort</button><button class="btn" data-act="sorts">Trier par niveau</button></div>', 'wide')],
+
+  gear: ['Équipement', () => card('Équipement', A('', 'equipment').replace('<span></span>', ''), 'wide')
+    + card('Monnaie', `<div class="g4">${Object.entries(M.COINS).map(([k, l]) => F(l, 'coins.' + k)).join('')}</div>`)
+    + card('Objets magiques harmonisés', c.attuned.map((_, i) => `<div class="att">${inp(`attuned.${i}.on`, `aria-label="Objet ${i + 1} harmonisé"`)}${inp(`attuned.${i}.name`, `aria-label="Objet ${i + 1}"`)}</div>`).join(''))],
+
+  identity: ['Identité', () => card('Personnage', `${F('Nom', 'name')}
+      <div class="g2">${F('Classe', 'cls')}${F('Sous-classe', 'subclass')}${F('Espèce', 'species')}${F('Historique', 'background')}${F('Niveau', 'level', 'min="1" max="20"')}${F('XP', 'xp')}</div>
+      <div class="g2">${F('Alignement', 'alignment')}${F('Langues', 'languages')}</div>`)
+    + card('Apparence', A('', 'appearance').replace('<span></span>', '')) + card('Histoire et personnalité', A('', 'backstory').replace('<span></span>', ''), 'wide')],
+};
+
+/* ---------- Vues ---------- */
+function home() {
+  c = null;
+  document.title = 'Fiches de personnage D&D 2024';
+  app.innerHTML = `<header class="bar"><div><h1>Mes personnages</h1></div></header><main>
+    ${chars.length ? `<ul class="list">${[...chars].sort(by('updated')).map(x => `<li><a href="#${x.id}"><b>${esc(x.name || 'Sans nom')}</b>
+      <small>${esc([x.species, x.cls, 'niveau ' + x.level].filter(Boolean).join(', '))}</small></a>
+      <button class="btn ghost" data-act="dup" data-id="${x.id}">Dupliquer</button>
+      <button class="btn ghost" data-act="del" data-id="${x.id}" aria-label="Supprimer ${esc(x.name || 'Sans nom')}">✕</button></li>`).join('')}</ul>`
+    : `<div class="empty"><h2>Aucun personnage pour l’instant</h2><p>Créez une fiche vierge, ou importez une feuille officielle 2024 remplie au format PDF.</p></div>`}
+    <div class="row"><button class="btn main" data-act="new">Nouveau personnage</button><button class="btn" data-act="import">Importer (PDF ou JSON)</button>
+    ${chars.length ? '<button class="btn" data-act="backup">Tout sauvegarder</button>' : ''}</div>
+    <p class="hint">Les fiches restent sur cet appareil, dans ce navigateur. « Tout sauvegarder » crée un fichier à réimporter ailleurs.</p></main>`;
+}
+function sheet() {
+  document.title = (c.name || 'Sans nom') + ' · Fiche D&D';
+  app.innerHTML = `<header class="bar"><div><button class="btn" data-act="home">Personnages</button><h1></h1><button class="btn" data-act="export">Exporter</button></div></header>
+    <nav class="tabs"><div role="tablist">${Object.entries(TABS).map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}" aria-controls="p-${k}">${t[0]}</button>`).join('')}</div></nav>
+    <main>${Object.entries(TABS).map(([k, t]) => `<div class="panel ${k === tab ? 'on' : ''}" role="tabpanel" id="p-${k}">${t[1]()}</div>`).join('')}</main>`;
+  refresh();
+}
+function repaint(k) { $('#p-' + k).innerHTML = TABS[k][1](); refresh(); }
+function route() {
+  const id = location.hash.slice(1);
+  c = chars.find(x => x.id === id) || null;
+  if (!c) return home();
+  if (!c.name && !c.updated) tab = 'identity';
+  sheet();
+  scrollTo(0, 0);
+}
+function open(x) { location.hash = x.id; }
+function add(list) {
+  for (const x of list) {
+    if (chars.some(y => y.id === x.id)) x.id = M.newId();
+    x.updated ||= Date.now();
+    chars.push(x);
+  }
+  persist();
+}
+
+/* ---------- Import / export ---------- */
+const FR_PDF = 'https://media.dndbeyond.com/compendium-images/marketing/FR_Character_Sheet.pdf';
+const EN_PDF = 'https://media.dndbeyond.com/compendium-images/free-rules/ph/character-sheet.pdf';
+const askLang = () => ask('Langue de la feuille ?', '<p>Les compétences n’y sont pas dans le même ordre.</p>',
+  [['fr', 'Française', 'main'], ['en', 'Anglaise'], ['', 'Annuler', 'ghost']]);
+async function doImport() {
+  const f = await pick('.pdf,.json,application/pdf,application/json');
+  if (!f) return;
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let list, note = '';
+    if (String.fromCharCode(...bytes.slice(0, 1024)).includes('%PDF-')) {
+      const P = await import('./pdf.js');
+      const lang = await P.needsLang(bytes, true) ? await askLang() : 'en';
+      if (!lang) return;
+      const r = await P.importPdf(bytes, lang);
+      list = [r.char]; note = r.note || '';
+    } else {
+      const j = JSON.parse(new TextDecoder().decode(bytes));
+      list = (Array.isArray(j) ? j : Array.isArray(j.characters) ? j.characters : [j]).map(M.normalize);
+    }
+    if (!list.length) throw new Error('aucun personnage dans ce fichier');
+    add(list);
+    if (list.length === 1) open(list[0]); else home();
+    toast(note || (list.length === 1 ? 'Personnage importé.' : list.length + ' personnages importés.'));
+  } catch (e) {
+    console.error(e);
+    toast('Import impossible : ' + e.message);
+  }
+}
+async function doExport() {
+  const tpl = await getTemplate().catch(() => null);
+  const v = await ask('Exporter', `<p class="hint">${tpl ? 'Votre feuille officielle vierge est enregistrée sur cet appareil.'
+    : `Pour remplir la feuille officielle 2024, téléchargez-la vierge (<a href="${FR_PDF}" target="_blank" rel="noopener">française</a> ou <a href="${EN_PDF}" target="_blank" rel="noopener">anglaise</a>), puis choisissez ce fichier. Il n’est demandé qu’une fois et reste sur cet appareil.`}</p>`, [
+    ['pdf', tpl ? 'Feuille officielle (PDF)' : 'Choisir la feuille vierge', 'main'], ...(tpl ? [['tpl', 'Changer de feuille vierge']] : []),
+    ['print', 'Imprimer cette fiche'], ['json', 'Fichier JSON'], ['', 'Annuler', 'ghost']]);
+  if (v === 'json') download(JSON.stringify(c, null, 1), slug(c.name) + '.json', 'application/json');
+  if (v === 'print') print();
+  if (v !== 'pdf' && v !== 'tpl') return;
+  try {
+    const P = await import('./pdf.js');
+    let sheet = tpl;
+    if (!tpl || v === 'tpl') {
+      const f = await pick('.pdf,application/pdf');
+      if (!f) return;
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      await P.checkTemplate(bytes);
+      const lang = await P.needsLang(bytes) ? await askLang() : 'en';
+      if (!lang) return;
+      sheet = { bytes, lang };
+      await setTemplate(sheet);
+    }
+    const r = await P.exportPdf(c, sheet.bytes, sheet.lang);
+    download(r.bytes, slug(c.name) + '.pdf', 'application/pdf');
+    toast(r.note || 'PDF créé.');
+  } catch (e) {
+    console.error(e);
+    toast('Export impossible : ' + e.message);
+  }
+}
+
+/* ---------- Actions ---------- */
+const hpn = () => Math.max(0, Math.trunc(+$('#hpn').value) || 0);
+const acts = {
+  home: () => { location.hash = ''; },
+  new: () => { const x = M.blank(); chars.push(x); persist(); open(x); },
+  import: doImport, export: doExport,
+  backup: () => download(JSON.stringify({ characters: chars }, null, 1), 'fiches-dnd.json', 'application/json'),
+  dup: b => {
+    const x = structuredClone(chars.find(x => x.id === b.dataset.id));
+    x.id = M.newId(); x.name = (x.name || 'Sans nom') + ' (copie)'; x.updated = Date.now();
+    chars.push(x); persist(); home();
+  },
+  del: async b => {
+    const x = chars.find(x => x.id === b.dataset.id);
+    if (await ask(`Supprimer ${x.name || 'ce personnage'} ?`, '<p>La fiche sera effacée de cet appareil.</p>', [['y', 'Supprimer', 'main'], ['', 'Annuler']]) !== 'y') return;
+    chars = chars.filter(y => y !== x); persist(); home();
+  },
+  prof: b => {
+    const s = at(c, b.dataset.path), path = b.dataset.path;
+    s.p = (s.p + 1) % (+b.dataset.max + 1);
+    repaint('skills'); touch();
+    $(`[data-path="${path}"]`).focus();
+  },
+  dmg: () => { M.damage(c, hpn()); repaint('combat'); touch(); },
+  heal: () => { M.heal(c, hpn()); repaint('combat'); touch(); },
+  rest: async () => {
+    if (await ask('Prendre un repos long ?', '<p>PV, dés de vie et emplacements de sorts sont récupérés. Les PV temporaires disparaissent.</p>', [['y', 'Se reposer', 'main'], ['', 'Annuler']]) !== 'y') return;
+    M.longRest(c); repaint('combat'); repaint('spells'); touch();
+  },
+  addw: () => { c.weapons.push(M.blankWeapon()); repaint('combat'); touch(); },
+  delw: b => { c.weapons.splice(+b.dataset.i, 1); repaint('combat'); touch(); },
+  adds: () => { c.spells.push(M.blankSpell()); repaint('spells'); touch(); },
+  dels: b => { c.spells.splice(+b.dataset.i, 1); repaint('spells'); touch(); },
+  sorts: () => { c.spells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)); repaint('spells'); touch(); },
+};
+
+app.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab]');
+  if (t) {
+    tab = t.dataset.tab;
+    app.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b === t));
+    app.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === 'p-' + tab));
+    t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return;
+  }
+  const b = e.target.closest('[data-act]');
+  if (b) acts[b.dataset.act](b);
+});
+app.addEventListener('input', e => {
+  const el = e.target, k = el.dataset.k;
+  if (!k || !c) return;
+  const old = at(c, k);
+  if (typeof old === 'boolean') put(k, el.checked);
+  else if (typeof old === 'number') {
+    let n = Math.trunc(+el.value) || 0;
+    if (el.min !== '') n = Math.max(+el.min, n);
+    if (el.max !== '') n = Math.min(+el.max, n);
+    put(k, n);
+  } else put(k, el.value);
+  touch();
+});
+app.addEventListener('change', e => {
+  const el = e.target;
+  if (!c) return;
+  if (el.dataset.pip) {
+    const i = +el.dataset.i;
+    put(el.dataset.pip, el.checked ? i + 1 : i);
+    app.querySelectorAll(`[data-pip="${el.dataset.pip}"]`).forEach(p => { p.checked = +p.dataset.i < at(c, el.dataset.pip); });
+    touch();
+  } else if (el.type === 'number' && el.dataset.k) {
+    el.value = at(c, el.dataset.k);
+    if (el.dataset.re) {
+      c.slots.forEach(s => { s.spent = Math.min(s.spent, s.total); });
+      repaint('spells'); persist();
+    }
+  }
+});
+addEventListener('hashchange', route);
+// Un autre onglet a modifié les fiches : on recharge pour ne pas les écraser.
+addEventListener('storage', () => { chars = loadAll(); route(); });
+
+try { chars = loadAll(); route(); } catch (e) {
+  app.innerHTML = `<main><h1>Données illisibles</h1><p>Les fiches enregistrées n’ont pas pu être lues (${esc(e.message)}). Rien n’a été modifié.</p></main>`;
+}
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

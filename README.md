@@ -1,0 +1,33 @@
+# Fiches de personnage D&D 2024
+
+Application web installable (PWA) pour gérer plusieurs personnages D&D 2024, y compris hors ligne :
+<https://lekstonjm.github.io/character-sheet/>
+
+- Modificateurs, sauvegardes, compétences, initiative et DD des sorts sont calculés.
+- Import et export de la feuille officielle 2024 au format PDF, sauvegarde en JSON, impression.
+- Les fiches restent dans le navigateur (`localStorage`). Rien n'est envoyé sur un serveur.
+
+## Feuille officielle
+
+Le PDF de Wizards of the Coast n'est pas inclus. Au premier export, l'application demande une feuille vierge :
+
+- [française](https://media.dndbeyond.com/compendium-images/marketing/FR_Character_Sheet.pdf) (sans champs, l'application les ajoute) ;
+- [anglaise remplissable](https://media.dndbeyond.com/compendium-images/free-rules/ph/character-sheet.pdf).
+
+L'import lit les champs d'un PDF remplissable. Un scan ou un PDF aplati ne peut pas être lu.
+
+## Mise en ligne
+
+Settings > Pages > Deploy from a branch > `main`, dossier `/ (root)`. Il n'y a pas d'étape de build.
+
+## Développement
+
+```sh
+python3 -m http.server          # puis http://localhost:8000
+npm test
+FEUILLES="feuille-en.pdf:en,feuille-fr.pdf:fr" npm test   # aller-retour sur de vrais PDF
+```
+
+Si la liste des fichiers change, la mettre à jour dans `sw.js` et incrémenter `CACHE`.
+
+[pdf-lib](https://pdf-lib.js.org) (licence MIT) est inclus dans `vendor/`. Projet non officiel, sans lien avec Wizards of the Coast.
