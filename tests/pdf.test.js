@@ -29,9 +29,9 @@ export function hero() {
   c.spells = [{ level: 0, name: 'Assistance', time: 'Action', range: 'Contact', c: true, r: false, m: false, notes: '' },
     { level: 1, name: 'Marque du chasseur', time: 'Bonus', range: '27 m', c: true, r: false, m: false, notes: '+1d6 force' },
     { level: 2, name: 'Passage sans trace', time: 'Action', range: 'Soi', c: true, r: false, m: true, notes: '' }];
-  c.effects = [{ on: true, name: 'Cape : elfique', kind: 'item', target: 'skills.stealth', value: 2 },
-    { on: false, name: 'Pierre de chance', kind: 'item', target: 'skills', value: 1 },
-    { on: true, name: 'Œil maudit', kind: 'curse', target: 'group.wis', value: -2 }, { on: true, name: '', kind: 'other', target: 'init', value: 1 }];
+  c.effects = [{ on: true, name: 'Cape : elfique', kind: 'item', target: 'skills.stealth', mode: 'add', value: 2 },
+    { on: false, name: 'Pierre de chance', kind: 'item', target: 'skills', mode: 'add', value: 1 },
+    { on: true, name: 'Œil maudit', kind: 'curse', target: 'group.wis', mode: 'add', value: -2 }, { on: true, name: '', kind: 'other', target: 'init', mode: 'add', value: 1 }];
   c.attuned[1] = { name: 'Cape elfique', on: true };
   Object.assign(c.coins, { gp: 137, sp: 12 });
   return M.normalize(c);
@@ -66,7 +66,7 @@ test('une feuille vide donne un personnage vide', () => {
 test('effets : cumul, et lecture de ce qui est écrit dans le PDF', () => {
   const c = hero(), v = flat(c);
   assert.match(v.equipment, /^Corde\nTorches\n\[Objet magique\] Cape : elfique : Discrétion \+2\n.*\+1 \(inactif\)$/);
-  assert.equal(M.effect(c, 'skills.insight'), -2);
+  assert.equal(M.added(c, 'skills.insight'), -2);
   assert.equal(M.initiative(c), 7);
   // Ligne ajoutée et ligne retirée à la main dans un lecteur PDF.
   v.equipment = 'Corde\n[objet magique] Gants :  escamotage + 5\n[Note] prix : environ +5';
@@ -81,6 +81,45 @@ test('effets : cumul, et lecture de ce qui est écrit dans le PDF', () => {
   // Les anciennes fiches n'ont pas d'effets.
   const { effects, ...old } = c;
   assert.deepEqual(M.normalize(old).effects, []);
+});
+test('effets : valeur fixée ou cumulée', () => {
+  const c = hero();
+  c.abilities.int = 12;
+  const fx = (target, mode, value, on = true) => ({ on, name: 'x' + value, kind: 'item', target, mode, value });
+  const arcana = M.skill(c, 'arcana');
+  c.effects = [fx('abilities.int', 'add', 2), fx('abilities.int', 'add', 4)];
+  assert.equal(M.score(c, 'int'), 18);
+  c.effects.push(fx('abilities.int', 'set', 21), fx('abilities.int', 'set', 19), fx('abilities.int', 'set', 25, false));
+  assert.equal(M.score(c, 'int'), 19);
+  assert.equal(M.mod(c, 'int'), 4);
+  assert.equal(M.skill(c, 'arcana'), arcana + 3);
+  assert.equal(c.abilities.int, 12);
+  assert.deepEqual(c.effects.map(e => M.masked(c, e)), [true, true, true, false, false]);
+  // Compétence : le cumul général ne touche pas celle qui est fixée.
+  c.effects.push(fx('skills', 'add', 1), fx('skills.arcana', 'set', 3));
+  assert.equal(M.skill(c, 'arcana'), 3);
+  assert.equal(M.skill(c, 'history'), 5);
+  assert.equal(M.masked(c, c.effects[5]), false);
+  assert.equal(M.normalize({ effects: [{ mode: 'x' }] }).effects[0].mode, 'add');
+
+  // PDF : la valeur imposée est affichée, celle d'origine est retrouvée.
+  const v = flat(c);
+  assert.equal(v['score.int'], '19'); assert.equal(v['mod.int'], '+4');
+  assert.match(v.equipment, /Intelligence = 19 \(base 12\)/);
+  const d = unflat(v);
+  assert.equal(d.abilities.int, 12);
+  assert.deepEqual(d.effects, c.effects);
+  assert.equal(M.skill(d, 'history'), 5);
+  // Bandeau retiré à la main dans le PDF : la valeur d'origine revient.
+  const w = { ...v, equipment: 'Corde' };
+  assert.equal(M.score(unflat(w, c, v), 'int'), 12);
+  // Modifier l'équipement dans le PDF ne change pas l'effet qui l'emporte.
+  c.effects = [fx('abilities.int', 'set', 19), { ...fx('abilities.int', 'set', 6), kind: 'curse' }];
+  const u = flat(c);
+  assert.equal(M.score(unflat({ ...u, equipment: 'Lanterne\n' + u.equipment }, c, u), 'int'), 6);
+  // Effet cumulé seul : on retrouve aussi la base.
+  c.effects = [fx('abilities.con', 'add', 2)];
+  assert.equal(unflat(flat(c)).abilities.con, 14);
 });
 test('données externes hostiles', () => {
   const c = M.normalize({ id: '"><img>', name: { a: 1 }, level: 99, spells: 'x', slots: [{ total: -4 }], weapons: [null] });

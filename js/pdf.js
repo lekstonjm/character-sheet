@@ -88,18 +88,23 @@ function splitFeatures(text, font, w, h) {
 const effectField = kind => (kind === 'item' ? 'equipment' : 'backstory');
 const fold = s => clean(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const findKey = (labels, text) => Object.keys(labels).find(k => fold(labels[k]) === fold(text));
+// La feuille affiche la valeur imposée : on garde la valeur d'origine à côté, pour la relire.
+const baseNote = (c, e) => (e.on && e.target.startsWith('abilities.') ? ` (base ${c.abilities[e.target.slice(10)]})` : '');
 const withEffects = (c, field) => [c[field], ...c.effects.filter(e => effectField(e.kind) === field).map(e =>
-  `[${M.EFFECT_KINDS[e.kind]}] ${e.name.replace(/\s+/g, ' ').trim()} : ${M.TARGETS[e.target]} ${sgn(e.value)}${e.on ? '' : ' (inactif)'}`)]
+  `[${M.EFFECT_KINDS[e.kind]}] ${e.name.replace(/\s+/g, ' ').trim()} : ${M.TARGETS[e.target]} ${e.mode === 'set' ? '= ' + e.value + baseNote(c, e) : sgn(e.value)}${e.on ? '' : ' (inactif)'}`)]
   .filter(Boolean).join('\n');
 function readEffects(text) {
-  const effects = [], rest = [];
+  const effects = [], rest = [], bases = {};
   for (const line of clean(text).split('\n')) {
-    const m = line.match(/^\s*\[([^\]]+)\]\s*(.*):\s*([^:]+?)\s*([+-]\s*\d+)\s*(\(inactif\))?\s*$/i);
+    const m = line.match(/^\s*\[([^\]]+)\]\s*(.*):\s*([^:]+?)\s*([+-]\s*\d+|=\s*[+-]?\d+)\s*(?:\(base (\d+)\)\s*)?(\(inactif\))?\s*$/i);
     const kind = m && findKey(M.EFFECT_KINDS, m[1]), target = m && findKey(M.TARGETS, m[3]);
-    if (kind && target) effects.push({ on: !m[5], name: m[2].trim(), kind, target, value: num(m[4]) });
+    if (kind && target) {
+      effects.push({ on: !m[6], name: m[2].trim(), kind, target, mode: m[4][0] === '=' ? 'set' : 'add', value: num(m[4]) });
+      if (m[5]) bases[target] = +m[5];
+    }
     else rest.push(line);
   }
-  return { effects, rest: rest.join('\n').trim() };
+  return { effects, bases, rest: rest.join('\n').trim() };
 }
 
 /* ---------- Personnage -> valeurs de la feuille ---------- */
@@ -124,7 +129,7 @@ export function flat(c) {
   v.shield = c.shield; v.inspiration = c.inspiration;
   v.prof = sgn(M.prof(c)); v.init = sgn(M.initiative(c)); v.passive = String(M.passive(c));
   for (const a in M.ABILITIES) {
-    v['score.' + a] = String(c.abilities[a]);
+    v['score.' + a] = String(M.score(c, a));
     v['mod.' + a] = sgn(M.mod(c, a));
     v[`saves.${a}.on`] = c.saves[a].p > 0;
     v[`saves.${a}.val`] = sgn(M.save(c, a));
@@ -172,13 +177,19 @@ export function unflat(v, base, printed) {
 
   for (const k of TEXTS) if (changed(k)) c[k] = clean(v[k]).trim();
   // À lire avant les jets : leurs valeurs imprimées comprennent déjà ces effets.
+  const bases = {};
   const reread = ['equipment', 'backstory'].filter(changed);
+  const before = c.effects.map(e => JSON.stringify(e));
   c.effects = c.effects.filter(e => !reread.includes(effectField(e.kind)));
   for (const k of reread) {
-    const { effects, rest } = readEffects(v[k]);
+    const { effects, rest, bases: found } = readEffects(v[k]);
+    Object.assign(bases, found);
     c[k] = rest;
-    c.effects.push(...effects);
+    c.effects.push(...effects.map(e => ({ ...M.blankEffect(), ...e })));
   }
+  // L'ordre compte (le dernier effet qui fixe une valeur l'emporte) : les effets connus gardent leur place.
+  const rank = e => { const i = before.indexOf(JSON.stringify(e)); return i < 0 ? before.length : i; };
+  if (reread.length) c.effects.sort((a, b) => rank(a) - rank(b));
   for (const k of [...NUMS, ...NUMS0]) setNum(k, n => { c[k] = n; });
   if (changed('level')) {
     const ns = clean(v.level).match(/\d+/g);          // « 5/3 » : niveaux de multiclassage
@@ -188,18 +199,24 @@ export function unflat(v, base, printed) {
   for (const a in M.ABILITIES) {
     const score = num(v['score.' + a] ?? ''), md = num(v['mod.' + a] ?? '');
     // Beaucoup de joueurs échangent valeur et modificateur, ou n'écrivent que ce dernier.
-    if (changed('score.' + a) || changed('mod.' + a)) {
+    const path = 'abilities.' + a;
+    if (M.forced(c, path) !== null) {      // la valeur lue est celle de l'effet
+      if (!was && bases[path]) c.abilities[a] = bases[path];
+    } else if (changed('score.' + a) || changed('mod.' + a)) {
       if (score !== null && md !== null && !was && Math.floor((md - 10) / 2) === score && Math.floor((score - 10) / 2) !== md) c.abilities[a] = md;
       else if (score !== null && (changed('score.' + a) || !was)) c.abilities[a] = score;
       else if (md !== null) c.abilities[a] = 10 + 2 * md;
+      else continue;
+      c.abilities[a] -= M.added(c, path);
     }
   }
   setCalc('prof', n => { c.profBonus = 0; c.profBonus = n - M.prof(c); });
-  setCalc('init', n => { c.initBonus = 0; c.initBonus = n - M.initiative(c); });
+  setCalc('init', n => { if (M.forced(c, 'init') !== null) return; c.initBonus = 0; c.initBonus = n - M.initiative(c); });
   const trained = (path, o, a, max) => {
     if (!changed(path + '.on') && !changed(path + '.val')) return;
-    const on = v[path + '.on'] ?? o.p > 0, n = num(v[path + '.val'] ?? ''), m = M.mod(c, a) + M.effect(c, path), pb = M.prof(c);
+    const on = v[path + '.on'] ?? o.p > 0, n = num(v[path + '.val'] ?? ''), m = M.mod(c, a) + M.added(c, path), pb = M.prof(c);
     o.p = on ? 1 : 0;
+    if (M.forced(c, path) !== null) return;
     if (on && max === 2 && n === m + 2 * pb) o.p = 2;
     // Case cochée après coup sans retoucher la valeur : elle est simplement recalculée.
     if (was && !changed(path + '.val')) return;

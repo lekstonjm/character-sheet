@@ -77,9 +77,13 @@ const calc = {
   prof: c => M.sign(M.prof(c)), init: c => M.sign(M.initiative(c)), passive: M.passive,
   dc: M.spellDc, satk: c => M.sign(M.spellAtk(c)), smod: c => M.sign(M.spellMod(c)),
 };
-const fx = path => c => { const n = M.effect(c, path); return n ? `(${M.sign(n)})` : ''; };
+const fx = path => c => { 
+  const f = M.forced(c, path), n = M.added(c, path);
+  return f !== null ? `(= ${f})` : n ? `(${M.sign(n)})` : '';
+};
 for (const a in M.ABILITIES) {
   calc['fx.saves.' + a] = fx('saves.' + a);
+  calc['fx.abilities.' + a] = c => (M.score(c, a) === c.abilities[a] ? '' : `→ ${M.score(c, a)}`);
   calc['mod.' + a] = c => M.sign(M.mod(c, a));
   calc['save.' + a] = c => M.sign(M.save(c, a));
 }
@@ -90,6 +94,9 @@ for (const s in M.SKILLS) {
 
 function refresh() {
   app.querySelectorAll('[data-c]').forEach(o => { o.textContent = calc[o.dataset.c](c); });
+  app.querySelectorAll('[data-masked]').forEach(o => {
+    o.textContent = c && M.masked(c, c.effects[o.dataset.masked]) ? 'Sans effet : la valeur est fixée par un autre effet.' : '';
+  });
   const m = $('.meter i');
   if (m) m.style.width = (c.hpMax > 0 ? Math.min(100, Math.max(0, 100 * c.hp / c.hpMax)) : 0) + '%';
   const h = $('.bar h1');
@@ -127,13 +134,13 @@ const TABS = {
 
   skills: ['Compétences', () => card('', `<div class="g3">${O('Bonus de maîtrise', 'prof')}${F('Ajustement', 'profBonus')}${O('Percep. passive', 'passive')}</div>
       <p class="hint noprint">Touchez le rond pour passer de non maîtrisé à maîtrise, puis à expertise. La case de droite ajoute un bonus divers.</p>`, 'wide')
-    + Object.entries(M.ABILITIES).map(([a, name]) => `<section class="card"><h2>${name}</h2><div class="abil"><div class="disc"><output data-c="mod.${a}"></output><small>Modificateur</small></div><div class="score">${inp('abilities.' + a, `aria-label="Valeur de ${name}"`)}<small>Valeur</small></div></div>
+    + Object.entries(M.ABILITIES).map(([a, name]) => `<section class="card"><h2>${name}</h2><div class="abil"><div class="disc"><output data-c="mod.${a}"></output><small>Modificateur</small></div><div class="score">${inp('abilities.' + a, `aria-label="Valeur de ${name}"`)}<small>Valeur <output class="fx" data-c="fx.abilities.${a}" title="Valeur avec les effets"></output></small></div></div>
       ${skillRow('saves.' + a, 1, 'Jet de sauvegarde', 'save.' + a)}
       ${Object.entries(M.SKILLS).filter(([, s]) => s[1] === a).map(([k, s]) => skillRow('skills.' + k, 2, s[0], 'skill.' + k)).join('')}</section>`).join('')
-    + card('Objets magiques, malédictions et autres effets', `<p class="hint noprint">Facultatif. Chaque effet coché s’ajoute aux jets choisis. Une valeur négative donne un malus.</p>`
+    + card('Objets magiques, malédictions et autres effets', `<p class="hint noprint">Facultatif. « Ajoute » : les effets se cumulent, une valeur négative donne un malus. « Fixe à » : impose la valeur, sans aucun cumul ; s’il y en a plusieurs, le dernier de la liste l’emporte.</p>`
       + c.effects.map((_, i) => `<div class="item eff">${inp(`effects.${i}.on`, 'aria-label="Effet actif" title="Actif"')}${F('Nom', `effects.${i}.name`)}
         <button class="btn ghost noprint" data-act="dele" data-i="${i}" aria-label="Supprimer l’effet">✕</button>
-        <div class="more">${Sel('Type', `effects.${i}.kind`, M.EFFECT_KINDS)}${Sel('Modifie', `effects.${i}.target`, M.TARGETS)}${F('Valeur', `effects.${i}.value`)}</div></div>`).join('')
+        <div class="more">${Sel('Type', `effects.${i}.kind`, M.EFFECT_KINDS)}${Sel('Modifie', `effects.${i}.target`, M.TARGETS)}${Sel('Opération', `effects.${i}.mode`, M.EFFECT_MODES)}${F('Valeur', `effects.${i}.value`)}</div><output class="masked" data-masked="${i}"></output></div>`).join('')
       + '<button class="btn noprint" data-act="adde">Ajouter un effet</button>', 'wide')],
 
   features: ['Aptitudes', () => card('Aptitudes de classe', A('', 'features').replace('<span></span>', ''), 'wide')

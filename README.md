@@ -5,7 +5,8 @@ Application web installable (PWA) pour gérer plusieurs personnages D&D 2024, y 
 
 - Modificateurs, sauvegardes, compétences, initiative et DD des sorts sont calculés.
 - Douze personnages de niveau 1 prêts à jouer, un par classe.
-- Des effets facultatifs (objet magique, malédiction...) modifient compétences, sauvegardes et initiative.
+- Des effets facultatifs (objet magique, malédiction...) modifient caractéristiques, compétences,
+  sauvegardes et initiative. Ils se cumulent, ou fixent la valeur (le dernier de la liste l'emporte, sans cumul).
 - Import et export de la feuille officielle 2024 au format PDF, sauvegarde en JSON, impression.
 - Les fiches restent dans le navigateur (`localStorage`). Rien n'est envoyé sur un serveur.
 
@@ -23,6 +24,7 @@ personnalité » pour le reste. Une ligne ajoutée à la main dans ce format est
 
 ```
 [Objet magique] Cape elfique : Discrétion +2
+[Objet magique] Bandeau d'intelligence : Intelligence = 19 (base 12)
 [Malédiction] Œil maudit : Compétences (Sagesse) -2 (inactif)
 ```
 

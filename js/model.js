@@ -16,7 +16,9 @@ export const ARMORS = { light: 'Légères', medium: 'Intermédiaires', heavy: 'L
 
 // Effets facultatifs (objet magique, malédiction...) qui modifient les jets.
 export const EFFECT_KINDS = { item: 'Objet magique', curse: 'Malédiction', other: 'Autre effet' };
+export const EFFECT_MODES = { add: 'Ajoute', set: 'Fixe à' };
 export const TARGETS = {
+  ...Object.fromEntries(Object.entries(ABILITIES).map(([a, l]) => ['abilities.' + a, l])),
   skills: 'Toutes les compétences',
   ...Object.fromEntries(Object.entries(SKILLS).map(([k, s]) => ['skills.' + k, s[0]])),
   ...Object.fromEntries(['str', 'dex', 'int', 'wis', 'cha'].map(a => ['group.' + a, `Compétences (${ABILITIES[a]})`])),
@@ -29,7 +31,7 @@ export const newId = () => Date.now().toString(36) + Math.random().toString(36).
 const mapKeys = (o, f) => Object.fromEntries(Object.keys(o).map(k => [k, f(k)]));
 
 export const blankWeapon = () => ({ name: '', atk: '', dmg: '', notes: '' });
-export const blankEffect = () => ({ on: true, name: '', kind: 'item', target: 'skills', value: 0 });
+export const blankEffect = () => ({ on: true, name: '', kind: 'item', target: 'skills', mode: 'add', value: 0 });
 export const blankSpell = () => ({ level: 0, name: '', time: '', range: '', c: false, r: false, m: false, notes: '' });
 
 export const blank = () => ({
@@ -73,6 +75,7 @@ export function normalize(raw) {
   c.effects = list(blankEffect, raw.effects);
   c.effects.forEach(e => {
     if (!Object.hasOwn(EFFECT_KINDS, e.kind)) e.kind = 'other';
+    if (!Object.hasOwn(EFFECT_MODES, e.mode)) e.mode = 'add';
     if (!Object.hasOwn(TARGETS, e.target)) { e.target = 'skills'; e.on = false; }
   });
   c.spells = list(blankSpell, raw.spells);
@@ -88,17 +91,30 @@ export function normalize(raw) {
 }
 
 export const sign = n => (n < 0 ? '−' + -n : '+' + n);
-export const mod = (c, a) => Math.floor((c.abilities[a] - 10) / 2);
-export const prof = c => 2 + Math.floor((clamp(c.level, 1, 20) - 1) / 4) + c.profBonus;
-// Total des effets actifs sur « skills.x », « saves.x » ou « init ».
-export function effect(c, path) {
+
+/* Effets. Un chemin désigne une valeur : « abilities.x », « skills.x », « saves.x » ou « init ».
+   - Les effets « add » se cumulent.
+   - Un effet « set » impose la valeur : ni le reste du calcul ni les effets « add » ne s'y ajoutent.
+     S'il y en a plusieurs, le dernier de la liste l'emporte. */
+const PATHS = [...Object.keys(ABILITIES).flatMap(a => ['abilities.' + a, 'saves.' + a]), ...Object.keys(SKILLS).map(k => 'skills.' + k), 'init'];
+function covers(e, path) {
   const [type, k] = path.split('.');
-  const hit = [path, type, type === 'skills' && 'group.' + SKILLS[k][1]];
-  return c.effects.reduce((n, e) => n + (e.on && hit.includes(e.target) ? e.value : 0), 0);
+  return e.target === path || e.target === type || (type === 'skills' && e.target === 'group.' + SKILLS[k][1]);
 }
-export const save = (c, a) => mod(c, a) + c.saves[a].p * prof(c) + c.saves[a].b + effect(c, 'saves.' + a);
-export const skill = (c, k) => mod(c, SKILLS[k][1]) + c.skills[k].p * prof(c) + c.skills[k].b + effect(c, 'skills.' + k);
-export const initiative = c => mod(c, 'dex') + c.initBonus + effect(c, 'init');
+const active = (c, path, mode) => c.effects.filter(e => e.on && e.mode === mode && covers(e, path));
+export const added = (c, path) => active(c, path, 'add').reduce((n, e) => n + e.value, 0);
+export const forced = (c, path) => active(c, path, 'set').at(-1)?.value ?? null;
+const apply = (c, path, n) => forced(c, path) ?? n + added(c, path);
+// Un effet coché mais entièrement masqué par un effet qui fixe la valeur.
+export const masked = (c, e) => e.on && !PATHS.some(p => covers(e, p)
+  && (e.mode === 'set' ? active(c, p, 'set').at(-1) === e : forced(c, p) === null));
+
+export const score = (c, a) => apply(c, 'abilities.' + a, c.abilities[a]);
+export const mod = (c, a) => Math.floor((score(c, a) - 10) / 2);
+export const prof = c => 2 + Math.floor((clamp(c.level, 1, 20) - 1) / 4) + c.profBonus;
+export const save = (c, a) => apply(c, 'saves.' + a, mod(c, a) + c.saves[a].p * prof(c) + c.saves[a].b);
+export const skill = (c, k) => apply(c, 'skills.' + k, mod(c, SKILLS[k][1]) + c.skills[k].p * prof(c) + c.skills[k].b);
+export const initiative = c => apply(c, 'init', mod(c, 'dex') + c.initBonus);
 export const passive = c => 10 + skill(c, 'perception') + c.passiveBonus;
 export const spellMod = c => (c.spellAbility ? mod(c, c.spellAbility) : 0);
 export const spellDc = c => 8 + prof(c) + spellMod(c) + c.spellDcBonus;

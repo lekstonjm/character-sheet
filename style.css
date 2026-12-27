@@ -125,6 +125,9 @@ input[type=checkbox]:focus-visible { background: var(--red); outline: 0; }
 .abil + .sk { border-bottom: 1.5px solid var(--ink); font-weight: 700; min-height: 46px; margin-bottom: .2rem; }
 .sk > output { text-align: center; font-weight: 700; font-size: 1.15rem; border-bottom: 1px solid var(--line); }
 .sk input { padding: 0 !important; min-height: 30px !important; color: var(--dim); font-weight: 400; }
+.fx { color: var(--red); font-weight: 700; font-variant-caps: normal; }
+.masked { grid-column: 1 / -1; color: var(--dim); font-size: .92rem; }
+.masked:empty { display: none; }
 .sk .fx { color: var(--red); font-weight: 400; font-size: .95rem; }
 .pf { width: 34px; height: 38px; border: 0; background: none; padding: 0; display: grid; place-items: center; }
 .pf::before { content: ""; width: 17px; height: 17px; border: 2.5px solid var(--ink); border-radius: 50%; }
@@ -144,7 +147,7 @@ input[type=checkbox]:focus-visible { background: var(--red); outline: 0; }
 .eff { grid-template-columns: auto 1fr auto; }
 .eff > input { margin-bottom: .4rem !important; }
 .eff .more { grid-column: 1 / -1; display: grid; gap: .5rem; grid-template-columns: 1fr 4.2rem; }
-.eff .more label:first-child { grid-column: 1 / -1; }
+.eff .more label:nth-child(-n+2) { grid-column: 1 / -1; }
 .wpn { grid-template-columns: 2fr 1fr 1.4fr; }
 .wpn .last, .spl .last { grid-column: 1 / -1; display: flex; gap: .5rem .8rem; align-items: end; }
 .last label.f { flex: 1; }
@@ -187,9 +190,9 @@ summary { cursor: pointer; }
   .who { grid-template-columns: 1fr 150px; gap: 1.5rem; }
   .wpn { grid-template-columns: 2fr 1fr 1.4fr 3fr; }
   .wpn .last { grid-column: auto; }
-  .eff { grid-template-columns: auto 2fr 4fr auto; }
-  .eff .more { grid-column: 3; grid-row: 1; grid-template-columns: 1fr 1fr 4.2rem; }
-  .eff .more label:first-child { grid-column: auto; }
+  .eff { grid-template-columns: auto 2fr 5fr auto; }
+  .eff .more { grid-column: 3; grid-row: 1; grid-template-columns: 1.2fr 1.4fr 1fr 4.2rem; }
+  .eff .more label:nth-child(-n+2) { grid-column: auto; }
   .spl { grid-template-columns: 3.4rem 2fr 5fr; }
   .spl .last { grid-column: auto; flex-wrap: nowrap; }
   .spl .last label.f, .spl .last label.f:nth-of-type(3) { flex: 1 1 0; }
