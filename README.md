@@ -27,7 +27,8 @@ personnalité » pour le reste. Une ligne ajoutée à la main dans ce format est
 
 ## Mise en ligne
 
-Settings > Pages > Deploy from a branch > `main`, dossier `/ (root)`. Il n'y a pas d'étape de build.
+Chaque push sur `main` lance les tests puis publie le site (`.github/workflows/pages.yml`).
+Dans Settings > Pages, la source doit être « GitHub Actions ».
 
 ## Développement
 
