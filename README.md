@@ -4,6 +4,7 @@ Application web installable (PWA) pour gérer plusieurs personnages D&D 2024, y 
 <https://lekstonjm.github.io/character-sheet/>
 
 - Modificateurs, sauvegardes, compétences, initiative et DD des sorts sont calculés.
+- Des effets facultatifs (objet magique, malédiction...) modifient compétences, sauvegardes et initiative.
 - Import et export de la feuille officielle 2024 au format PDF, sauvegarde en JSON, impression.
 - Les fiches restent dans le navigateur (`localStorage`). Rien n'est envoyé sur un serveur.
 
@@ -15,6 +16,14 @@ Le PDF de Wizards of the Coast n'est pas inclus. Au premier export, l'applicatio
 - [anglaise remplissable](https://media.dndbeyond.com/compendium-images/free-rules/ph/character-sheet.pdf).
 
 L'import lit les champs d'un PDF remplissable. Un scan ou un PDF aplati ne peut pas être lu.
+
+Les effets sont écrits en clair dans le PDF, une ligne chacun : « Équipement » pour les objets magiques, « Passé et
+personnalité » pour le reste. Une ligne ajoutée à la main dans ce format est reconnue à l'import :
+
+```
+[Objet magique] Cape elfique : Discrétion +2
+[Malédiction] Œil maudit : Compétences (Sagesse) -2 (inactif)
+```
 
 ## Mise en ligne
 

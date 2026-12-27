@@ -82,6 +82,26 @@ function splitFeatures(text, font, w, h) {
   return [left.join('\n'), right.join('\n')];
 }
 
+/* ---------- Effets écrits en clair ---------- */
+// Une ligne par effet, par exemple « [Objet magique] Cape elfique : Discrétion +2 ».
+// Les objets vont dans l'équipement, le reste dans l'histoire et la personnalité.
+const effectField = kind => (kind === 'item' ? 'equipment' : 'backstory');
+const fold = s => clean(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const findKey = (labels, text) => Object.keys(labels).find(k => fold(labels[k]) === fold(text));
+const withEffects = (c, field) => [c[field], ...c.effects.filter(e => effectField(e.kind) === field).map(e =>
+  `[${M.EFFECT_KINDS[e.kind]}] ${e.name.replace(/\s+/g, ' ').trim()} : ${M.TARGETS[e.target]} ${sgn(e.value)}${e.on ? '' : ' (inactif)'}`)]
+  .filter(Boolean).join('\n');
+function readEffects(text) {
+  const effects = [], rest = [];
+  for (const line of clean(text).split('\n')) {
+    const m = line.match(/^\s*\[([^\]]+)\]\s*(.*):\s*([^:]+?)\s*([+-]\s*\d+)\s*(\(inactif\))?\s*$/i);
+    const kind = m && findKey(M.EFFECT_KINDS, m[1]), target = m && findKey(M.TARGETS, m[3]);
+    if (kind && target) effects.push({ on: !m[5], name: m[2].trim(), kind, target, value: num(m[4]) });
+    else rest.push(line);
+  }
+  return { effects, rest: rest.join('\n').trim() };
+}
+
 /* ---------- Personnage -> valeurs de la feuille ---------- */
 const ABBR = {
   str: /^(str|for)/i, dex: /^dex/i, con: /^con/i, int: /^int/i, wis: /^(wis|sag)/i, cha: /^cha/i,
@@ -97,6 +117,7 @@ const spellUsed = s => !!(s.name || s.level || s.time || s.range || s.notes || s
 export function flat(c) {
   const v = {};
   for (const k of TEXTS) v[k] = c[k];
+  for (const k of ['equipment', 'backstory']) v[k] = withEffects(c, k);
   for (const k of NUMS) v[k] = String(c[k]);
   for (const k of NUMS0) v[k] = c[k] ? String(c[k]) : '';
   v.level = String(c.level);
@@ -150,6 +171,14 @@ export function unflat(v, base, printed) {
   const setCalc = (k, f) => { if (!changed(k)) return; const n = num(v[k]); if (n !== null) f(n); };
 
   for (const k of TEXTS) if (changed(k)) c[k] = clean(v[k]).trim();
+  // À lire avant les jets : leurs valeurs imprimées comprennent déjà ces effets.
+  const reread = ['equipment', 'backstory'].filter(changed);
+  c.effects = c.effects.filter(e => !reread.includes(effectField(e.kind)));
+  for (const k of reread) {
+    const { effects, rest } = readEffects(v[k]);
+    c[k] = rest;
+    c.effects.push(...effects);
+  }
   for (const k of [...NUMS, ...NUMS0]) setNum(k, n => { c[k] = n; });
   if (changed('level')) {
     const ns = clean(v.level).match(/\d+/g);          // « 5/3 » : niveaux de multiclassage
@@ -166,10 +195,10 @@ export function unflat(v, base, printed) {
     }
   }
   setCalc('prof', n => { c.profBonus = 0; c.profBonus = n - M.prof(c); });
-  setCalc('init', n => { c.initBonus = n - M.mod(c, 'dex'); });
+  setCalc('init', n => { c.initBonus = 0; c.initBonus = n - M.initiative(c); });
   const trained = (path, o, a, max) => {
     if (!changed(path + '.on') && !changed(path + '.val')) return;
-    const on = v[path + '.on'] ?? o.p > 0, n = num(v[path + '.val'] ?? ''), m = M.mod(c, a), pb = M.prof(c);
+    const on = v[path + '.on'] ?? o.p > 0, n = num(v[path + '.val'] ?? ''), m = M.mod(c, a) + M.effect(c, path), pb = M.prof(c);
     o.p = on ? 1 : 0;
     if (on && max === 2 && n === m + 2 * pb) o.p = 2;
     // Case cochée après coup sans retoucher la valeur : elle est simplement recalculée.

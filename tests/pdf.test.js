@@ -29,6 +29,9 @@ export function hero() {
   c.spells = [{ level: 0, name: 'Assistance', time: 'Action', range: 'Contact', c: true, r: false, m: false, notes: '' },
     { level: 1, name: 'Marque du chasseur', time: 'Bonus', range: '27 m', c: true, r: false, m: false, notes: '+1d6 force' },
     { level: 2, name: 'Passage sans trace', time: 'Action', range: 'Soi', c: true, r: false, m: true, notes: '' }];
+  c.effects = [{ on: true, name: 'Cape : elfique', kind: 'item', target: 'skills.stealth', value: 2 },
+    { on: false, name: 'Pierre de chance', kind: 'item', target: 'skills', value: 1 },
+    { on: true, name: 'Œil maudit', kind: 'curse', target: 'group.wis', value: -2 }, { on: true, name: '', kind: 'other', target: 'init', value: 1 }];
   c.attuned[1] = { name: 'Cape elfique', on: true };
   Object.assign(c.coins, { gp: 137, sp: 12 });
   return M.normalize(c);
@@ -38,8 +41,8 @@ const bare = ({ id, updated, ...c }) => c;
 test('calculs 2024', () => {
   const c = hero();
   assert.equal(M.prof(c), 4);
-  assert.equal(M.skill(c, 'stealth'), 12);
-  assert.equal(M.passive(c), 17);
+  assert.equal(M.skill(c, 'stealth'), 14);
+  assert.equal(M.passive(c), 15);
   assert.equal(M.spellDc(c), 16);
   M.damage(c, 10); assert.deepEqual([c.hpTemp, c.hp], [0, 36]);
   M.heal(c, 999); assert.equal(c.hp, 76);
@@ -59,6 +62,25 @@ test('relecture sans données embarquées', () => {
 test('une feuille vide donne un personnage vide', () => {
   const v = Object.fromEntries(LAYOUT.map(([k, t]) => [k, t === 't' ? '' : false]));
   assert.deepEqual(bare(unflat(v)), bare(M.blank()));
+});
+test('effets : cumul, et lecture de ce qui est écrit dans le PDF', () => {
+  const c = hero(), v = flat(c);
+  assert.match(v.equipment, /^Corde\nTorches\n\[Objet magique\] Cape : elfique : Discrétion \+2\n.*\+1 \(inactif\)$/);
+  assert.equal(M.effect(c, 'skills.insight'), -2);
+  assert.equal(M.initiative(c), 7);
+  // Ligne ajoutée et ligne retirée à la main dans un lecteur PDF.
+  v.equipment = 'Corde\n[objet magique] Gants :  escamotage + 5\n[Note] prix : environ +5';
+  const d = unflat(v, c, flat(c));
+  assert.equal(d.equipment, 'Corde\n[Note] prix : environ +5');
+  assert.deepEqual(d.effects.map(e => e.name), ['Œil maudit', '', 'Gants']);
+  assert.equal(M.skill(d, 'sleightOfHand'), 9);
+  assert.equal(M.skill(d, 'stealth'), 12);
+  // Une malédiction notée dans l'équipement n'est pas perdue si les deux champs changent.
+  v.equipment = '[Malédiction] Anneau : Toutes les sauvegardes -1'; v.backstory = 'Rien';
+  assert.deepEqual(unflat(v, c, flat(c)).effects.map(e => e.name), ['Anneau']);
+  // Les anciennes fiches n'ont pas d'effets.
+  const { effects, ...old } = c;
+  assert.deepEqual(M.normalize(old).effects, []);
 });
 test('données externes hostiles', () => {
   const c = M.normalize({ id: '"><img>', name: { a: 1 }, level: 99, spells: 'x', slots: [{ total: -4 }], weapons: [null] });

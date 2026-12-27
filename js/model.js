@@ -14,10 +14,22 @@ export const SKILLS = {
 export const COINS = { cp: 'PC', sp: 'PA', ep: 'PE', gp: 'PO', pp: 'PP' };
 export const ARMORS = { light: 'Légères', medium: 'Intermédiaires', heavy: 'Lourdes', shields: 'Boucliers' };
 
+// Effets facultatifs (objet magique, malédiction...) qui modifient les jets.
+export const EFFECT_KINDS = { item: 'Objet magique', curse: 'Malédiction', other: 'Autre effet' };
+export const TARGETS = {
+  skills: 'Toutes les compétences',
+  ...Object.fromEntries(Object.entries(SKILLS).map(([k, s]) => ['skills.' + k, s[0]])),
+  ...Object.fromEntries(['str', 'dex', 'int', 'wis', 'cha'].map(a => ['group.' + a, `Compétences (${ABILITIES[a]})`])),
+  saves: 'Toutes les sauvegardes',
+  ...Object.fromEntries(Object.entries(ABILITIES).map(([a, l]) => ['saves.' + a, `Sauvegarde (${l})`])),
+  init: 'Initiative',
+};
+
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const mapKeys = (o, f) => Object.fromEntries(Object.keys(o).map(k => [k, f(k)]));
 
 export const blankWeapon = () => ({ name: '', atk: '', dmg: '', notes: '' });
+export const blankEffect = () => ({ on: true, name: '', kind: 'item', target: 'skills', value: 0 });
 export const blankSpell = () => ({ level: 0, name: '', time: '', range: '', c: false, r: false, m: false, notes: '' });
 
 export const blank = () => ({
@@ -30,6 +42,7 @@ export const blank = () => ({
   saves: mapKeys(ABILITIES, () => ({ p: 0, b: 0 })),
   skills: mapKeys(SKILLS, () => ({ p: 0, b: 0 })),
   armor: mapKeys(ARMORS, () => false),
+  effects: [],
   weaponProf: '', toolProf: '',
   weapons: [], features: '', traits: '', feats: '',
   spellAbility: '', spellDcBonus: 0, spellAtkBonus: 0,
@@ -57,6 +70,11 @@ export function normalize(raw) {
   const c = conform(blank(), raw);
   if (!/^[a-z0-9]+$/i.test(c.id)) c.id = newId();
   c.weapons = list(blankWeapon, raw.weapons);
+  c.effects = list(blankEffect, raw.effects);
+  c.effects.forEach(e => {
+    if (!Object.hasOwn(EFFECT_KINDS, e.kind)) e.kind = 'other';
+    if (!Object.hasOwn(TARGETS, e.target)) { e.target = 'skills'; e.on = false; }
+  });
   c.spells = list(blankSpell, raw.spells);
   c.spells.forEach(s => { s.level = clamp(s.level, 0, 9); });
   c.level = clamp(c.level, 1, 20);
@@ -72,9 +90,15 @@ export function normalize(raw) {
 export const sign = n => (n < 0 ? '−' + -n : '+' + n);
 export const mod = (c, a) => Math.floor((c.abilities[a] - 10) / 2);
 export const prof = c => 2 + Math.floor((clamp(c.level, 1, 20) - 1) / 4) + c.profBonus;
-export const save = (c, a) => mod(c, a) + c.saves[a].p * prof(c) + c.saves[a].b;
-export const skill = (c, k) => mod(c, SKILLS[k][1]) + c.skills[k].p * prof(c) + c.skills[k].b;
-export const initiative = c => mod(c, 'dex') + c.initBonus;
+// Total des effets actifs sur « skills.x », « saves.x » ou « init ».
+export function effect(c, path) {
+  const [type, k] = path.split('.');
+  const hit = [path, type, type === 'skills' && 'group.' + SKILLS[k][1]];
+  return c.effects.reduce((n, e) => n + (e.on && hit.includes(e.target) ? e.value : 0), 0);
+}
+export const save = (c, a) => mod(c, a) + c.saves[a].p * prof(c) + c.saves[a].b + effect(c, 'saves.' + a);
+export const skill = (c, k) => mod(c, SKILLS[k][1]) + c.skills[k].p * prof(c) + c.skills[k].b + effect(c, 'skills.' + k);
+export const initiative = c => mod(c, 'dex') + c.initBonus + effect(c, 'init');
 export const passive = c => 10 + skill(c, 'perception') + c.passiveBonus;
 export const spellMod = c => (c.spellAbility ? mod(c, c.spellAbility) : 0);
 export const spellDc = c => 8 + prof(c) + spellMod(c) + c.spellDcBonus;

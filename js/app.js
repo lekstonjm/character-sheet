@@ -58,10 +58,12 @@ function put(p, v) {
   const ks = p.split('.'), last = ks.pop();
   ks.reduce((x, k) => x[k], c)[last] = v;
 }
+// Le pavé « numeric » d'iOS n'a pas de touche moins.
+const SIGNED = /(\.b|Bonus|\.value)$/;
 const inp = (k, extra = '') => {
   const v = at(c, k);
   if (typeof v === 'boolean') return `<input type="checkbox" data-k="${k}" ${v ? 'checked' : ''} ${extra}>`;
-  return `<input ${typeof v === 'number' ? 'type="number" inputmode="numeric"' : 'type="text"'} data-k="${k}" value="${esc(v)}" ${extra}>`;
+  return `<input ${typeof v === 'number' ? 'type="number"' + (SIGNED.test(k) ? '' : ' inputmode="numeric"') : 'type="text"'} data-k="${k}" value="${esc(v)}" ${extra}>`;
 };
 const F = (label, k, extra) => `<label class="f"><span>${label}</span>${inp(k, extra)}</label>`;
 const A = (label, k) => `<label class="f"><span>${label}</span><textarea data-k="${k}">${esc(at(c, k))}</textarea></label>`;
@@ -75,11 +77,16 @@ const calc = {
   prof: c => M.sign(M.prof(c)), init: c => M.sign(M.initiative(c)), passive: M.passive,
   dc: M.spellDc, satk: c => M.sign(M.spellAtk(c)), smod: c => M.sign(M.spellMod(c)),
 };
+const fx = path => c => { const n = M.effect(c, path); return n ? `(${M.sign(n)})` : ''; };
 for (const a in M.ABILITIES) {
+  calc['fx.saves.' + a] = fx('saves.' + a);
   calc['mod.' + a] = c => M.sign(M.mod(c, a));
   calc['save.' + a] = c => M.sign(M.save(c, a));
 }
-for (const s in M.SKILLS) calc['skill.' + s] = c => M.sign(M.skill(c, s));
+for (const s in M.SKILLS) {
+  calc['skill.' + s] = c => M.sign(M.skill(c, s));
+  calc['fx.skills.' + s] = fx('skills.' + s);
+}
 
 function refresh() {
   app.querySelectorAll('[data-c]').forEach(o => { o.textContent = calc[o.dataset.c](c); });
@@ -95,8 +102,11 @@ const profBtn = (path, max, label) => {
   const st = ['non maîtrisé', 'maîtrise', 'expertise'][p];
   return `<button class="pf" data-act="prof" data-path="${path}" data-max="${max}" data-p="${p}" aria-label="${label} : ${st}" title="${st}"></button>`;
 };
-const skillRow = (path, max, label, out) => `<div class="sk">${profBtn(path, max, label)}<span>${label}</span>
+const skillRow = (path, max, label, out) => `<div class="sk">${profBtn(path, max, label)}<span>${label} <output class="fx" data-c="fx.${path}" title="Effets actifs, déjà comptés"></output></span>
   <output data-c="${out}"></output>${inp(path + '.b', `aria-label="Bonus divers, ${label}" title="Bonus divers"`)}</div>`;
+
+const Sel = (label, k, opts) => `<label class="f"><span>${label}</span><select data-k="${k}">${Object.entries(opts).map(([v, l]) =>
+  `<option value="${v}" ${at(c, k) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
 
 const TABS = {
   combat: ['Combat', () => card('Points de vie', `
@@ -121,7 +131,12 @@ const TABS = {
       <p class="hint noprint">Touchez le rond pour passer de non maîtrisé à maîtrise, puis à expertise. La case de droite ajoute un bonus divers.</p>`, 'wide')
     + Object.entries(M.ABILITIES).map(([a, name]) => `<section class="card"><div class="abil"><h2>${name}</h2><output data-c="mod.${a}"></output>${inp('abilities.' + a, `aria-label="Valeur de ${name}"`)}</div>
       ${skillRow('saves.' + a, 1, 'Sauvegarde', 'save.' + a)}
-      ${Object.entries(M.SKILLS).filter(([, s]) => s[1] === a).map(([k, s]) => skillRow('skills.' + k, 2, s[0], 'skill.' + k)).join('')}</section>`).join('')],
+      ${Object.entries(M.SKILLS).filter(([, s]) => s[1] === a).map(([k, s]) => skillRow('skills.' + k, 2, s[0], 'skill.' + k)).join('')}</section>`).join('')
+    + card('Objets magiques, malédictions et autres effets', `<p class="hint noprint">Facultatif. Chaque effet coché s’ajoute aux jets choisis. Une valeur négative donne un malus.</p>`
+      + c.effects.map((_, i) => `<div class="item eff">${inp(`effects.${i}.on`, 'aria-label="Effet actif" title="Actif"')}${F('Nom', `effects.${i}.name`)}
+        <button class="btn ghost noprint" data-act="dele" data-i="${i}" aria-label="Supprimer l’effet">✕</button>
+        <div class="more">${Sel('Type', `effects.${i}.kind`, M.EFFECT_KINDS)}${Sel('Modifie', `effects.${i}.target`, M.TARGETS)}${F('Valeur', `effects.${i}.value`)}</div></div>`).join('')
+      + '<button class="btn noprint" data-act="adde">Ajouter un effet</button>', 'wide')],
 
   features: ['Aptitudes', () => card('Aptitudes de classe', A('', 'features').replace('<span></span>', ''), 'wide')
     + card('Traits d’espèce', A('', 'traits').replace('<span></span>', '')) + card('Dons', A('', 'feats').replace('<span></span>', ''))
@@ -278,6 +293,8 @@ const acts = {
     if (await ask('Prendre un repos long ?', '<p>PV, dés de vie et emplacements de sorts sont récupérés. Les PV temporaires disparaissent.</p>', [['y', 'Se reposer', 'main'], ['', 'Annuler']]) !== 'y') return;
     M.longRest(c); repaint('combat'); repaint('spells'); touch();
   },
+  adde: () => { c.effects.push(M.blankEffect()); repaint('skills'); touch(); $(`[data-k="effects.${c.effects.length - 1}.name"]`).focus(); },
+  dele: b => { c.effects.splice(+b.dataset.i, 1); repaint('skills'); touch(); },
   addw: () => { c.weapons.push(M.blankWeapon()); repaint('combat'); touch(); },
   delw: b => { c.weapons.splice(+b.dataset.i, 1); repaint('combat'); touch(); },
   adds: () => { c.spells.push(M.blankSpell()); repaint('spells'); touch(); },
