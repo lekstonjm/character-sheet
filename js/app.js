@@ -169,6 +169,28 @@ const TABS = {
     + card('Aspect', A('', 'appearance').replace('<span></span>', '')) + card('Passé et personnalité', A('', 'backstory').replace('<span></span>', ''), 'wide')],
 };
 
+/* ---------- Installation ---------- */
+let installer = null;       // proposition du navigateur (Chrome, Edge, Samsung Internet)
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
+addEventListener('appinstalled', () => { installer = null; $('[data-act=install]')?.remove(); toast('Application installée.'); });
+async function install() {
+  if (installer) {
+    const e = installer;
+    installer = null;       // une proposition ne sert qu'une fois
+    await e.prompt();
+    return;
+  }
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const steps = ios
+    ? ['Ouvrez cette page dans Safari.', 'Touchez le bouton Partager (un carré avec une flèche vers le haut).', 'Choisissez « Sur l’écran d’accueil », puis « Ajouter ».']
+    : /Android/.test(navigator.userAgent)
+      ? ['Ouvrez cette page dans Chrome.', 'Touchez le menu ⋮ en haut à droite.', 'Choisissez « Ajouter à l’écran d’accueil » ou « Installer l’application ».']
+      : ['Ouvrez cette page dans Chrome ou Edge.', 'Cliquez sur l’icône d’installation à droite de la barre d’adresse.', 'Sur Mac avec Safari : menu Fichier, puis « Ajouter au Dock ».'];
+  await ask('Installer l’application', `<ol>${steps.map(s => `<li>${s}</li>`).join('')}</ol>${chars.length && ios
+    ? '<p>L’application installée peut démarrer sans vos fiches. Avant, touchez « Tout sauvegarder », puis importez ce fichier dans l’application.</p>' : ''}`, [['', 'Compris', 'main']]);
+}
+
 /* ---------- Vues ---------- */
 function home() {
   c = null;
@@ -180,7 +202,8 @@ function home() {
       <button class="btn ghost" data-act="del" data-id="${x.id}" aria-label="Supprimer ${esc(x.name || 'Sans nom')}">✕</button></li>`).join('')}</ul>`
     : `<div class="empty"><h2>Aucun personnage pour l’instant</h2><p>Choisissez un personnage prêt à jouer, créez une fiche vierge, ou importez une feuille officielle 2024 remplie au format PDF.</p></div>`}
     <div class="row"><button class="btn main" data-act="new">Nouveau personnage</button><button class="btn" data-act="pregen">Personnage prêt à jouer</button><button class="btn" data-act="import">Importer (PDF ou JSON)</button>
-    ${chars.length ? '<button class="btn" data-act="backup">Tout sauvegarder</button>' : ''}</div>
+    ${chars.length ? '<button class="btn" data-act="backup">Tout sauvegarder</button>' : ''}
+    ${installed() ? '' : '<button class="btn" data-act="install">Installer l’application</button>'}</div>
     <p class="hint">Les fiches restent sur cet appareil, dans ce navigateur. « Tout sauvegarder » crée un fichier à réimporter ailleurs.</p></main>`;
 }
 function sheet() {
@@ -286,7 +309,7 @@ const acts = {
     add([x]); open(x);
     toast(`${x.name} vous attend. Sa fiche est à vous.`);
   },
-  import: doImport, export: doExport,
+  install, import: doImport, export: doExport,
   backup: () => download(JSON.stringify({ characters: chars }, null, 1), 'fiches-dnd.json', 'application/json'),
   dup: b => {
     const x = structuredClone(chars.find(x => x.id === b.dataset.id));

@@ -1,5 +1,5 @@
 // Réseau d'abord (toujours à jour), cache en secours (hors ligne).
-const CACHE = 'fiches-dnd-v4';
+const CACHE = 'fiches-dnd-v5';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/model.js',
   'js/store.js', 'js/pdf.js', 'js/pdfmap.js', 'js/pregens.js', 'vendor/pdf-lib.min.js', 'icons/icon.svg', 'icons/192.png', 'icons/512.png',
   'icons/frame.svg', 'icons/frame-dark.svg', 'fonts/alegreya-sans-latin-400-normal.woff2', 'fonts/alegreya-sans-latin-700-normal.woff2'];

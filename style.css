@@ -164,6 +164,8 @@ input[type=checkbox]:focus-visible { background: var(--red); outline: 0; }
 dialog { border: 16px solid transparent; border-image: var(--frame) 28 fill / 16px stretch; background: none; color: var(--ink); max-width: 32rem; width: calc(100% - 1.5rem); padding: .4rem; }
 dialog::backdrop { background: #000a; }
 dialog p { margin: .5rem 0 1rem; }
+dialog ol { padding-left: 1.3rem; margin: .5rem 0 1rem; }
+dialog li { margin-bottom: .4rem; }
 dialog a { color: inherit; font-weight: 700; }
 .picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .5rem; margin-bottom: 1rem; }
 .picks button { display: grid; grid-template-columns: 1fr auto; gap: .1rem .5rem; align-content: start; align-items: baseline; text-align: left; background: none; border: 1.5px solid var(--ink); padding: .5rem .7rem; }
