@@ -171,8 +171,8 @@ function home() {
       <small>${esc([x.species, x.cls, 'niveau ' + x.level].filter(Boolean).join(', '))}</small></a>
       <button class="btn ghost" data-act="dup" data-id="${x.id}">Dupliquer</button>
       <button class="btn ghost" data-act="del" data-id="${x.id}" aria-label="Supprimer ${esc(x.name || 'Sans nom')}">✕</button></li>`).join('')}</ul>`
-    : `<div class="empty"><h2>Aucun personnage pour l’instant</h2><p>Créez une fiche vierge, ou importez une feuille officielle 2024 remplie au format PDF.</p></div>`}
-    <div class="row"><button class="btn main" data-act="new">Nouveau personnage</button><button class="btn" data-act="import">Importer (PDF ou JSON)</button>
+    : `<div class="empty"><h2>Aucun personnage pour l’instant</h2><p>Choisissez un personnage prêt à jouer, créez une fiche vierge, ou importez une feuille officielle 2024 remplie au format PDF.</p></div>`}
+    <div class="row"><button class="btn main" data-act="new">Nouveau personnage</button><button class="btn" data-act="pregen">Personnage prêt à jouer</button><button class="btn" data-act="import">Importer (PDF ou JSON)</button>
     ${chars.length ? '<button class="btn" data-act="backup">Tout sauvegarder</button>' : ''}</div>
     <p class="hint">Les fiches restent sur cet appareil, dans ce navigateur. « Tout sauvegarder » crée un fichier à réimporter ailleurs.</p></main>`;
 }
@@ -268,6 +268,17 @@ const hpn = () => Math.max(0, Math.trunc(+$('#hpn').value) || 0);
 const acts = {
   home: () => { location.hash = ''; },
   new: () => { const x = M.blank(); chars.push(x); persist(); open(x); },
+  pregen: async () => {
+    const P = await import('./pregens.js');
+    const v = await ask('Personnages de niveau 1', `<p class="hint">Un par classe, selon les règles 2024. Vous recevez une copie à modifier librement.</p>
+      <div class="picks">${P.PREGENS.map(p => `<button value="${p.cls}"><b>${p.cls}</b><small>${esc(p.species)}</small><span>${esc(p.pitch)}</span></button>`).join('')}</div>
+      <details><summary>Licence des règles</summary><p>${esc(P.CREDIT)}</p></details>`, [['', 'Annuler']]);
+    if (!v) return;
+    const x = P.pregen(v);
+    tab = 'combat';
+    add([x]); open(x);
+    toast(`${x.name} vous attend. Sa fiche est à vous.`);
+  },
   import: doImport, export: doExport,
   backup: () => download(JSON.stringify({ characters: chars }, null, 1), 'fiches-dnd.json', 'application/json'),
   dup: b => {

@@ -162,6 +162,14 @@ dialog { border: 16px solid transparent; border-image: var(--frame) 28 fill / 16
 dialog::backdrop { background: #000a; }
 dialog p { margin: .5rem 0 1rem; }
 dialog a { color: inherit; font-weight: 700; }
+.picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .5rem; margin-bottom: 1rem; }
+.picks button { display: grid; grid-template-columns: 1fr auto; gap: .1rem .5rem; align-content: start; align-items: baseline; text-align: left; background: none; border: 1.5px solid var(--ink); padding: .5rem .7rem; }
+.picks button:hover { background: var(--grid); }
+.picks b { text-transform: uppercase; letter-spacing: .03em; }
+.picks span { grid-column: 1 / -1; line-height: 1.2; }
+dialog:has(.picks) { max-width: 46rem; }
+details { font-size: .9rem; color: var(--dim); margin-bottom: 1rem; overflow-wrap: anywhere; }
+summary { cursor: pointer; }
 #toast { position: fixed; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--card); border: 1.5px solid var(--card); padding: .6rem 1rem; width: max-content; max-width: calc(100% - 2rem); visibility: hidden; z-index: 5; }
 #toast.on { visibility: visible; }
 
