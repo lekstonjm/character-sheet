@@ -66,7 +66,7 @@ const inp = (k, extra = '') => {
   return `<input ${typeof v === 'number' ? 'type="number"' + (SIGNED.test(k) ? '' : ' inputmode="numeric"') : 'type="text"'} data-k="${k}" value="${esc(v)}" ${extra}>`;
 };
 const F = (label, k, extra) => `<label class="f"><span>${label}</span>${inp(k, extra)}</label>`;
-const A = (label, k) => `<label class="f"><span>${label}</span><textarea data-k="${k}">${esc(at(c, k))}</textarea></label>`;
+const A = (label, k) => `<label class="f area"><span>${label}</span><textarea data-k="${k}">${esc(at(c, k))}</textarea></label>`;
 const C = (label, k) => `<label class="check">${inp(k)}${label}</label>`;
 const O = (label, k) => `<div class="stat"><span>${label}</span><output data-c="${k}"></output></div>`;
 const card = (title, body, cls = '') => `<section class="card ${cls}">${title ? `<h2>${title}</h2>` : ''}${body}</section>`;
@@ -102,35 +102,33 @@ const profBtn = (path, max, label) => {
   const st = ['non maîtrisé', 'maîtrise', 'expertise'][p];
   return `<button class="pf" data-act="prof" data-path="${path}" data-max="${max}" data-p="${p}" aria-label="${label} : ${st}" title="${st}"></button>`;
 };
-const skillRow = (path, max, label, out) => `<div class="sk">${profBtn(path, max, label)}<span>${label} <output class="fx" data-c="fx.${path}" title="Effets actifs, déjà comptés"></output></span>
-  <output data-c="${out}"></output>${inp(path + '.b', `aria-label="Bonus divers, ${label}" title="Bonus divers"`)}</div>`;
+const skillRow = (path, max, label, out) => `<div class="sk">${profBtn(path, max, label)}<output data-c="${out}"></output>
+  <span>${label} <output class="fx" data-c="fx.${path}" title="Effets actifs, déjà comptés"></output></span>${inp(path + '.b', `aria-label="Bonus divers, ${label}" title="Bonus divers"`)}</div>`;
 
 const Sel = (label, k, opts) => `<label class="f"><span>${label}</span><select data-k="${k}">${Object.entries(opts).map(([v, l]) =>
   `<option value="${v}" ${at(c, k) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
 
 const TABS = {
-  combat: ['Combat', () => card('Points de vie', `
-      <div class="hp">${inp('hp', 'aria-label="PV actuels"')}<span>/</span>${inp('hpMax', 'aria-label="PV maximum"')}</div>
+  combat: ['Combat', () => `<div class="top wide"><section class="shield"><h2>Classe d’armure</h2>${inp('ac', 'aria-label="Classe d’armure"')}${C('Bouclier', 'shield')}</section>`
+    + card('Points de vie', `<div class="vitals">
+      <div class="hp">${F('Actuels', 'hp')}${F('Max.', 'hpMax')}${F('Temp.', 'hpTemp')}</div>
+      <div class="hd">${F('Dés dépensés', 'hdSpent')}${F('Dés de vie', 'hdMax', 'placeholder="3d8"')}</div>
+      <div class="death"><h3>JS contre la mort</h3>${pips('deathOk', 3, 'Succès')}<small>Réussites</small>${pips('deathKo', 3, 'Échec')}<small>Échecs</small></div></div>
       <div class="meter"><i></i></div>
       <div class="hpact"><input type="number" id="hpn" min="0" inputmode="numeric" placeholder="Valeur" aria-label="Valeur de dégâts ou de soins">
-        <button class="btn" data-act="dmg">Dégâts</button><button class="btn" data-act="heal">Soins</button></div>
-      <div class="g3">${F('PV temporaires', 'hpTemp')}${F('Dés de vie', 'hdMax', 'placeholder="3d8"')}${F('Dés dépensés', 'hdSpent')}</div>`)
-    + card('Défense et déplacement', `
-      <div class="g3">${F('Classe d’armure', 'ac')}${O('Initiative', 'init')}${F('Bonus d’init.', 'initBonus')}
-      ${F('Vitesse', 'speed', 'placeholder="9 m"')}${F('Taille', 'size', 'placeholder="M"')}${O('Percep. passive', 'passive')}</div>
-      <div class="row">${C('Bouclier', 'shield')}${C('Inspiration héroïque', 'inspiration')}</div>`)
-    + card('Jets contre la mort', `<div class="slot" style="grid-template-columns:5rem 1fr">Succès ${pips('deathOk', 3, 'Succès')}</div>
-      <div class="slot" style="grid-template-columns:5rem 1fr">Échecs ${pips('deathKo', 3, 'Échec')}</div>
-      <div class="row noprint"><button class="btn" data-act="rest">Repos long</button></div>`)
+        <button class="btn" data-act="dmg">Dégâts</button><button class="btn" data-act="heal">Soins</button><button class="btn" data-act="rest">Repos long</button></div>`) + '</div>'
+    + `<div class="plaques wide">${card('Initiative', `<output data-c="init"></output><label class="adj">bonus ${inp('initBonus')}</label>`)}
+      ${card('Vitesse', inp('speed', 'placeholder="9 m" aria-label="Vitesse"'))}${card('Cat. de taille', inp('size', 'placeholder="M" aria-label="Catégorie de taille"'))}
+      ${card('Perception passive', '<output data-c="passive"></output>')}${card('Inspiration héroïque', inp('inspiration', 'class="star" aria-label="Inspiration héroïque"'))}</div>`
     + card('Armes et sorts mineurs offensifs', c.weapons.map((_, i) => `<div class="item wpn">
-        ${F('Nom', `weapons.${i}.name`)}${F('Attaque / DD', `weapons.${i}.atk`)}${F('Dégâts et type', `weapons.${i}.dmg`)}
+        ${F('Nom', `weapons.${i}.name`)}${F('Att. / DD', `weapons.${i}.atk`)}${F('Dégâts et type', `weapons.${i}.dmg`)}
         <div class="last">${F('Notes', `weapons.${i}.notes`)}<button class="btn ghost noprint" data-act="delw" data-i="${i}" aria-label="Supprimer l’arme">✕</button></div></div>`).join('')
       + '<button class="btn noprint" data-act="addw">Ajouter une arme</button>', 'wide')],
 
   skills: ['Compétences', () => card('', `<div class="g3">${O('Bonus de maîtrise', 'prof')}${F('Ajustement', 'profBonus')}${O('Percep. passive', 'passive')}</div>
       <p class="hint noprint">Touchez le rond pour passer de non maîtrisé à maîtrise, puis à expertise. La case de droite ajoute un bonus divers.</p>`, 'wide')
-    + Object.entries(M.ABILITIES).map(([a, name]) => `<section class="card"><div class="abil"><h2>${name}</h2><output data-c="mod.${a}"></output>${inp('abilities.' + a, `aria-label="Valeur de ${name}"`)}</div>
-      ${skillRow('saves.' + a, 1, 'Sauvegarde', 'save.' + a)}
+    + Object.entries(M.ABILITIES).map(([a, name]) => `<section class="card"><h2>${name}</h2><div class="abil"><div class="disc"><output data-c="mod.${a}"></output><small>Modificateur</small></div><div class="score">${inp('abilities.' + a, `aria-label="Valeur de ${name}"`)}<small>Valeur</small></div></div>
+      ${skillRow('saves.' + a, 1, 'Jet de sauvegarde', 'save.' + a)}
       ${Object.entries(M.SKILLS).filter(([, s]) => s[1] === a).map(([k, s]) => skillRow('skills.' + k, 2, s[0], 'skill.' + k)).join('')}</section>`).join('')
     + card('Objets magiques, malédictions et autres effets', `<p class="hint noprint">Facultatif. Chaque effet coché s’ajoute aux jets choisis. Une valeur négative donne un malus.</p>`
       + c.effects.map((_, i) => `<div class="item eff">${inp(`effects.${i}.on`, 'aria-label="Effet actif" title="Actif"')}${F('Nom', `effects.${i}.name`)}
@@ -140,7 +138,7 @@ const TABS = {
 
   features: ['Aptitudes', () => card('Aptitudes de classe', A('', 'features').replace('<span></span>', ''), 'wide')
     + card('Traits d’espèce', A('', 'traits').replace('<span></span>', '')) + card('Dons', A('', 'feats').replace('<span></span>', ''))
-    + card('Formations', `<div class="hint">Armures</div><div class="row">${Object.entries(M.ARMORS).map(([k, l]) => C(l, 'armor.' + k)).join('')}</div>
+    + card('Formations et maîtrises', `<div class="hint">Armures</div><div class="row">${Object.entries(M.ARMORS).map(([k, l]) => C(l, 'armor.' + k)).join('')}</div>
       ${A('Armes', 'weaponProf')}${A('Outils', 'toolProf')}`)],
 
   spells: ['Sorts', () => card('Incantation', `<div class="g4">
@@ -157,10 +155,11 @@ const TABS = {
     + card('Monnaie', `<div class="g4">${Object.entries(M.COINS).map(([k, l]) => F(l, 'coins.' + k)).join('')}</div>`)
     + card('Objets magiques harmonisés', c.attuned.map((_, i) => `<div class="att">${inp(`attuned.${i}.on`, `aria-label="Objet ${i + 1} harmonisé"`)}${inp(`attuned.${i}.name`, `aria-label="Objet ${i + 1}"`)}</div>`).join(''))],
 
-  identity: ['Identité', () => card('Personnage', `${F('Nom', 'name')}
-      <div class="g2">${F('Classe', 'cls')}${F('Sous-classe', 'subclass')}${F('Espèce', 'species')}${F('Historique', 'background')}${F('Niveau', 'level', 'min="1" max="20"')}${F('XP', 'xp')}</div>
-      <div class="g2">${F('Alignement', 'alignment')}${F('Langues', 'languages')}</div>`)
-    + card('Apparence', A('', 'appearance').replace('<span></span>', '')) + card('Histoire et personnalité', A('', 'backstory').replace('<span></span>', ''), 'wide')],
+  identity: ['Identité', () => card('', `<div class="who"><div>${F('Nom du personnage', 'name')}
+      <div class="g2">${F('Historique', 'background')}${F('Classe', 'cls')}${F('Espèce', 'species')}${F('Sous-classe', 'subclass')}</div></div>
+      <div class="oval">${F('Niveau', 'level', 'min="1" max="20"')}${F('PX', 'xp')}</div></div>`, 'wide')
+    + card('Alignement', inp('alignment', 'aria-label="Alignement"')) + card('Langues', inp('languages', 'aria-label="Langues"'))
+    + card('Aspect', A('', 'appearance').replace('<span></span>', '')) + card('Passé et personnalité', A('', 'backstory').replace('<span></span>', ''), 'wide')],
 };
 
 /* ---------- Vues ---------- */

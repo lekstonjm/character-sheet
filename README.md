@@ -40,4 +40,5 @@ FEUILLES="feuille-en.pdf:en,feuille-fr.pdf:fr" npm test   # aller-retour sur de 
 
 Si la liste des fichiers change, la mettre à jour dans `sw.js` et incrémenter `CACHE`.
 
-[pdf-lib](https://pdf-lib.js.org) (licence MIT) est inclus dans `vendor/`. Projet non officiel, sans lien avec Wizards of the Coast.
+[pdf-lib](https://pdf-lib.js.org) (licence MIT) est inclus dans `vendor/`,
+la police Alegreya Sans (licence OFL) dans `fonts/`. Projet non officiel, sans lien avec Wizards of the Coast.
